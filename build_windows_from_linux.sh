@@ -19,6 +19,9 @@ die() {
     exit 1
 }
 
+version="$(sed -n 's/.*kEditorVersion = "\([^"]*\)".*/\1/p' "${root_dir}/include/thandor/editor_version.hpp")"
+[[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Cannot read editor version."
+
 if [[ ! -f "${env_file}" ]]; then
     if [[ "${auto_prepare}" == "1" ]]; then
         log "Prepared dependencies were not found; running prepare_windows_build_dep_linux.sh."
@@ -115,7 +118,7 @@ EOF_README
     sha256sum "${checksum_files[@]}" > SHA256SUMS.txt
 )
 
-archive="${root_dir}/dist/ThandorMapEditor-windows-x64.zip"
+archive="${root_dir}/dist/Thandor_Map_Editor-${version}-windows-x86_64.zip"
 rm -f -- "${archive}"
 mkdir -p "$(dirname "${archive}")"
 (

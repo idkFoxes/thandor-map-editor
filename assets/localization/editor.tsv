@@ -1,6 +1,47 @@
 # Editor interface strings. UTF-8. English fallback key followed by German, separated by a tab.
 # German game terminology follows the stock PCK help, technology and menu text.
 # Use \s for leading or trailing spaces, \n for line breaks and \\ for backslashes.
+%s · Faction %u · Placement %zu	%s · Fraktion %u · Objekt %zu
+%s · Faction %u · Placement %zu · Cell %u,%u	%s · Fraktion %u · Objekt %zu · Feld %u,%u
+%zu maps checked · %zu with errors · %zu unreadable	%zu Karten geprüft · %zu mit Fehlern · %zu nicht lesbar
+All errors	Alle Fehler
+Blocked production lane	Produktionsausfahrt blockiert
+Cancel scan	Prüfung abbrechen
+Close	Schließen
+Could not read map: %s	Karte konnte nicht gelesen werden: %s
+Current map validation	Prüfung der aktuellen Karte
+Custom Maps gives AI control to every active faction except the one you choose.	Unter „Eigene Karten“ übernimmt die KI alle aktiven Fraktionen außer der gewählten Spielerfraktion.
+Default player is the last faction	Letzte Fraktion ist die Standard-Spielerfraktion
+Default player: faction %u · %s	Standard-Spielerfraktion: %u · %s
+Discard edits and open map	Änderungen verwerfen und Karte öffnen
+Faction slot errors	Fehler bei Fraktionsplätzen
+Faction slot warnings	Hinweise zu Fraktionsplätzen
+Factory exit issues	Probleme mit Fabrikausfahrten
+Factory exit model data missing	Modelldaten zur Fabrikausfahrt fehlen
+Ground factories: %zu checked · %zu exit issues	Bodenfahrzeugfabriken: %zu geprüft · %zu mit Ausfahrtproblemen
+Invalid LEV faction counts. Use 1–7 active factions and at least one human slot within that range.	Ungültige LEV-Fraktionsanzahl. Verwende 1–7 aktive Fraktionen und mindestens einen Spielerplatz innerhalb dieses Bereichs.
+Invalid default player faction	Ungültige Standard-Spielerfraktion
+Invalid faction counts	Ungültige Fraktionsanzahl
+Keep editing	Weiter bearbeiten
+Legacy human slots: %u · Active factions: %u	LEV-Spielerplätze: %u · Aktive Fraktionen: %u
+Modes that reserve legacy human slots can leave these factions without AI: %s.	Spielmodi, die LEV-Spielerplätze reservieren, können folgende Fraktionen ohne KI lassen: %s.
+No clear approach in front of the exit	Kein freier Fahrbereich vor dem Ausgang
+No faction slot warnings.	Keine Hinweise zu Fraktionsplätzen.
+No matching map errors.	Keine passenden Kartenfehler.
+Open map from validation	Karte aus Prüfergebnissen öffnen
+Resource mismatches	Fehlende Rohstoffmerkmale
+Review legacy human slots	LEV-Spielerplätze prüfen
+Scan all maps	Alle Karten prüfen
+Scan cancelled. Partial results below.	Prüfung abgebrochen. Die bisherigen Ergebnisse stehen unten.
+Scanning stock and saved custom maps…	Originalkarten und gespeicherte eigene Karten werden geprüft…
+The current map has unsaved edits.	Die aktuelle Karte enthält ungespeicherte Änderungen.
+The last active faction is the default player. Check whether the map intends faction %u to be played by a human.	Die letzte aktive Fraktion ist die Standard-Spielerfraktion. Prüfe, ob Fraktion %u für einen menschlichen Spieler vorgesehen ist.
+The placement has changed. Run validation again.	Das Kartenobjekt hat sich geändert. Wiederhole die Kartenprüfung.
+The saved default player faction %u is no longer eligible. Choose a new default in Players.	Die gespeicherte Standard-Spielerfraktion %u ist nicht mehr wählbar. Wähle unter „Spieler“ eine neue Standardfraktion.
+Try opening map	Karte erneut öffnen
+Unreadable maps	Nicht lesbare Karten
+Validate current map	Aktuelle Karte prüfen
+Validation filter	Prüfergebnisse filtern
 \nClick to select, then paint with the Texture tool.	\nZum Auswählen anklicken und anschließend mit dem Texturwerkzeug auftragen.
 \nUnpacked:\s	\nunverpackt:\s
 \s(ARM\s	\s(ARM\s
@@ -1176,6 +1217,7 @@ dynamic upload frame index is out of range	Dynamic Upload Frame Index liegt auß
 empty terrain GFX	Leergelände GFX
 engine/ki.dat is unavailable.	Engine/ki.dat ist nicht verfügbar.
 engine/ki.dat unavailable	Motor/Ki.dat nicht verfügbar
+from legacy LEV slots	aus den LEV-Spielerplätzen abgeleitet
 game export blocked:\s	Spielexport blockiert:\s
 game.exe: FrontendDebugOverlay_RefreshCountersAndWorldCoordinates @ 0x00546190	game.exe: FrontendDebugOverlay_RefreshCountersAndWorldCoordinats @ 0x00546190
 generated shadow mask does not match the retail caster-tile dimension	Die erzeugte Schattenmaske stimmt nicht mit der Einzelhandelsabmessung der Gipsfliesen überein
@@ -1207,6 +1249,7 @@ resource support	Rohstofffeld
 resource_flag_issues	resource_flag_issues
 same ID	gleiche ID
 selected terrain layer is unavailable	ausgewählte Geländeschicht ist nicht verfügbar
+set in project	im Projekt festgelegt
 simulation placement index is out of range	Simulationsplatzierungsindex liegt außerhalb des Bereichs
 simulation_lab_runs	simulation_lab_runs
 source project path is empty	Source Projektpfad ist leer

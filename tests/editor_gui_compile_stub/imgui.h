@@ -100,6 +100,8 @@ inline void SetNextWindowSize(ImVec2, ImGuiCond=0) {}
 inline void SetNextWindowSizeConstraints(ImVec2, ImVec2) {}
 inline bool IsWindowAppearing() { return false; }
 inline void SetScrollHereY(float = 0.5f) {}
+inline void SetNextItemOpen(bool, ImGuiCond = 0) {}
+inline bool IsPopupOpen(const char*, int = 0) { return false; }
 inline bool InvisibleButton(const char*, ImVec2, int=0) { return true; }
 inline bool BeginChild(const char*, ImVec2={}, ImGuiChildFlags=0, ImGuiWindowFlags=0) { return true; }
 inline void ProgressBar(float, ImVec2 = {}, const char* = nullptr) {}

@@ -18,6 +18,7 @@
 #include "ai_knowledge_panel.hpp"
 #include "editor_ai_profiles.hpp"
 #include "editor_jandrenator.hpp"
+#include "editor_map_validation.hpp"
 #include "asset_preview.hpp"
 #include "game_cursor.hpp"
 #include "model_transform.hpp"
@@ -47,9 +48,11 @@
 #include <memory>
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <optional>
 #include <string>
+#include <stop_token>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -858,12 +861,20 @@ private:
         std::string label;
     };
     std::vector<CustomMapEntry> custom_maps_;
+    std::stop_source map_validation_stop_;
+    std::future<MapValidationScan> map_validation_scan_;
+    std::optional<MapValidationScan> map_validation_results_;
+    std::optional<MapValidationReport> current_map_validation_;
+    std::optional<ValidationNavigation> validation_navigation_;
+    std::optional<FactionValidationControl> validation_faction_focus_;
+    int map_validation_filter_{};
     std::string load_map_error_;
     std::string save_map_error_;
     int resize_width_{},resize_height_{};
     char load_map_path_[512]{};
     char save_project_path_[512]{};
     std::filesystem::path current_project_path_;
+    std::filesystem::path current_loose_map_path_;
     // Last successfully loaded file (including loose .lev) or stable stock LEV identifier.
     std::string last_opened_map_type_{"stock"};
     std::string last_opened_map_value_;
@@ -938,6 +949,9 @@ private:
     void draw_placement_markers();
     void draw_water_selection_overlay();
     void draw_retail_field_diagnostics_overlay();
+    void draw_map_validation();
+    void draw_map_validation_scan();
+    void navigate_to_validation_issue();
     void clear_water_selection();
     void ensure_water_selection_size();
     std::size_t water_selection_count() const noexcept;
@@ -1020,7 +1034,7 @@ private:
     bool placement_has_recovery_weapon(std::size_t placement_index) const;
     bool placement_has_hostile_weapon(std::size_t placement_index) const;
     void add_asset_placement(uint32_t x, uint32_t y, uint32_t asset_id);
-    void load_map(std::size_t group_index);
+    bool load_map(std::size_t group_index);
     bool load_map_from_path(const std::filesystem::path& path);
     void refresh_custom_maps();
     bool save_project(const std::filesystem::path& path);

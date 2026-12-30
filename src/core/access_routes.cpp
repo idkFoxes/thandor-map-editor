@@ -1083,7 +1083,9 @@ AccessRoutes plan_access_routes(const FieldGrid& field, uint32_t traversal_band,
     result.base_count = static_cast<std::size_t>(std::count_if(bases.begin(), bases.end(),
         [](const auto& base) { return base.has_value(); }));
     result.factory_count = factories.size();
-    if (field.width() < 3 || field.height() < 3) return result;
+    result.factory_exits.resize(factories.size(), FactoryExitStatus::BlockedLane);
+    if (field.width() < 3 || field.height() < 3 || (options.factory_exits_only && factories.empty()))
+        return result;
 
     RoutesGrid grid(field, traversal_band);
     const auto terrain_passable = grid.passable;
@@ -1135,13 +1137,16 @@ AccessRoutes plan_access_routes(const FieldGrid& field, uint32_t traversal_band,
         std::vector<FactoryApron> aprons;
     };
     std::vector<FactoryAccess> factory_access;
-    for (const auto& factory : factories) {
+    for (std::size_t factory_index = 0; factory_index < factories.size(); ++factory_index) {
+        const auto& factory = factories[factory_index];
+        auto& status = result.factory_exits[factory_index];
         const double dx = double(factory.exit.x) - factory.spawn.x;
         const double dy = double(factory.exit.y) - factory.spawn.y;
         const double heading_length = std::hypot(dx, dy);
         if (heading_length == 0 || !clear_segment(factory.spawn, factory.exit, factory.footprint_center)) continue;
         const auto door = retail_fog_world_to_cell(field, factory.exit.x, factory.exit.y);
         if (!door) continue;
+        status = FactoryExitStatus::BlockedApron;
         const auto lane = result.production_lanes.size();
         result.production_lanes.push_back({factory.spawn, factory.exit, {}});
         auto& access = factory_access.emplace_back(FactoryAccess{factory.faction_index, {}});
@@ -1172,8 +1177,13 @@ AccessRoutes plan_access_routes(const FieldGrid& field, uint32_t traversal_band,
                 access.aprons.push_back({cell, lane, factory.exit, runout, cost});
             }
         }
-        if (!access.aprons.empty()) ++result.clear_factory_aprons;
+        if (!access.aprons.empty()) {
+            status = FactoryExitStatus::Clear;
+            ++result.clear_factory_aprons;
+        }
     }
+    // The validation panel only requests local factory exit checks.
+    if (options.factory_exits_only) return result;
 
     struct BaseAccess {
         std::optional<AccessRouteBase> base;
@@ -1735,8 +1745,10 @@ AccessRoutes plan_map_access_routes(const AssetCatalog& catalog, const MapDocume
             if (node.creates_runtime_node()) offset = std::max(offset, node.simulation.fog_reference_height_offset_q12);
         return offset;
     };
-    std::size_t factory_count = 0;
-    for (const auto& placement : placements) {
+    std::vector<MapFactoryExitCheck> factory_checks;
+    std::vector<std::size_t> resolved_factories;
+    for (std::size_t placement_index = 0; placement_index < placements.size(); ++placement_index) {
+        const auto& placement = placements[placement_index];
         const auto* preset = catalog.army_preset(placement.army_asset_id);
         if (!preset) continue;
         const MovementPoint center{placement.world_y_q12, placement.world_x_q12};
@@ -1780,7 +1792,8 @@ AccessRoutes plan_map_access_routes(const AssetCatalog& catalog, const MapDocume
             existing_barriers.push_back({center, radius});
         if (!building || preset->runtime_model_class_id != 13U ||
             preset->simulation_motion_profile.placement_contact_kind == 1) continue;
-        ++factory_count;
+        factory_checks.push_back({placement_index, FactoryExitStatus::MissingModelData});
+        AccessRouteFactory factory;
         try {
             auto hierarchy = resolve_faction_technology_hierarchy(*preset,
                 document.faction_technology_mask(std::min(faction, 7U)));
@@ -1802,10 +1815,12 @@ AccessRoutes plan_map_access_routes(const AssetCatalog& catalog, const MapDocume
                     root->simulation.placement_contact_kind, sprite.placement_height_offset(), local);
                 return MovementPoint{float_to_q12(point.x), float_to_q12(point.y)};
             };
-            factories.push_back({world_point(spawn->local_translation), world_point(exit->local_translation), center, faction});
+            factory = {world_point(spawn->local_translation), world_point(exit->local_translation), center, faction};
         } catch (const std::exception&) {
-            // A factory with missing model data is reported as unconnected.
+            continue; // Retain MissingModelData for this placement.
         }
+        factories.push_back(factory);
+        resolved_factories.push_back(factory_checks.size() - 1);
     }
     const auto* pioneer = catalog.army_preset(50U);
     const auto traversal_band = pioneer && pioneer->has_traversal_profile
@@ -1844,7 +1859,10 @@ AccessRoutes plan_map_access_routes(const AssetCatalog& catalog, const MapDocume
     }
     auto routes = plan_access_routes(field, traversal_band, bases, factories, obstacles,
         pioneer ? pioneer->simulation_motion_profile.collision_radius_q12 : 1500, options, defence_placement);
-    routes.factory_count = factory_count;
+    for (std::size_t i = 0; i < resolved_factories.size(); ++i)
+        factory_checks[resolved_factories[i]].status = routes.factory_exits[i];
+    routes.factory_count = factory_checks.size();
+    routes.map_factory_exits = std::move(factory_checks);
     return routes;
 }
 }

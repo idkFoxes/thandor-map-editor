@@ -43,6 +43,8 @@ int main() try {
             "a route crosses deep water");
     require(routes.connected_factories == 1 && routes.production_lanes.size() == 1,
         "only the usable factory exit should connect to the main routes");
+    require(routes.factory_exits == std::vector{FactoryExitStatus::Clear, FactoryExitStatus::BlockedLane},
+        "factory diagnostics should identify the particular blocked production lane");
 
     const std::array obstacles{AccessRouteObstacle{point(16, 16), 4096}};
     const auto obstructed = plan_access_routes(field, ground_band, bases, exits, obstacles);
@@ -59,6 +61,8 @@ int main() try {
     const auto stranded = plan_access_routes(field, ground_band, std::span(bases).first<2>(), exits, obstacles);
     require(stranded.connected_factories == 0,
         "a factory on the opposite side of a barrier should remain unconnected");
+    require(stranded.factory_exits.front() == FactoryExitStatus::Clear,
+        "a clear local factory exit should not be reported as blocked on an isolated base");
     require(stranded.production_lanes.size() == 1 && stranded.production_lanes.front().runout.has_value(),
         "an isolated factory should still show its clear forward exit");
     auto open_field = FieldGrid::create(49, 49, 0, 0);
@@ -153,6 +157,11 @@ int main() try {
     const auto no_runout = plan_access_routes(open_field, ground_band, headquarters, factory_exits, blocked_apron);
     require(no_runout.production_lanes.size() == 1 && no_runout.connected_factories == 0,
         "a blocked runout must not connect by turning directly at the factory door");
+    const auto check_apron = plan_access_routes(open_field, ground_band, headquarters, factory_exits,
+        blocked_apron, 1500, {.factory_exits_only = true});
+    require(check_apron.factory_exits == std::vector{FactoryExitStatus::BlockedApron} &&
+        check_apron.production_lanes.size() == 1 && check_apron.edges.empty(),
+        "factory diagnostics should distinguish an open lane from a blocked forward apron");
 
     auto resource_field = FieldGrid::create(33, 33, 0, 0);
     for (unsigned y = 0; y < resource_field.height(); ++y)

@@ -45,6 +45,7 @@ struct AccessRouteOptions {
     bool radar_sites{};
     bool pioneer_sites{};
     bool alternate_bases{};
+    bool factory_exits_only{};
 };
 
 struct AccessRoutePioneerStart {
@@ -104,6 +105,13 @@ struct AccessRouteProductionLane {
     std::optional<MovementPoint> runout;
 };
 
+enum class FactoryExitStatus { Clear, MissingModelData, BlockedLane, BlockedApron };
+
+struct MapFactoryExitCheck {
+    std::size_t placement_index;
+    FactoryExitStatus status;
+};
+
 struct ResourceRouteEdge {
     std::size_t first;
     std::size_t second;
@@ -129,6 +137,10 @@ struct AccessRoutes {
     std::vector<AccessRouteEdge> edges;
     std::vector<AccessRouteLead> leads;
     std::vector<AccessRouteProductionLane> production_lanes;
+    // One status per input factory. The map adapter also reports unresolved model data
+    // and preserves the original LEV placement index.
+    std::vector<FactoryExitStatus> factory_exits;
+    std::vector<MapFactoryExitCheck> map_factory_exits;
     std::vector<std::size_t> relocated_starts;
     std::vector<float> base_corner_trim;
     std::vector<AccessRouteEdge> alternate_base_edges;

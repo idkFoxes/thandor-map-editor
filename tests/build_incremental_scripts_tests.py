@@ -9,6 +9,9 @@ with tempfile.TemporaryDirectory(prefix='thandor-build-test-') as tmp:
     root=Path(tmp)/'source with spaces'; root.mkdir(); (root/'tools').mkdir()
     for name in ('build_linux.sh','build_linux_andassets.sh','build_windows_from_linux.sh','tools/build_common.sh','tools/clean_build_directory_preserving_artifacts.sh'):
         shutil.copy2(source/name,root/name)
+    version_header=root/'include/thandor/editor_version.hpp'
+    version_header.parent.mkdir(parents=True)
+    version_header.write_text('inline constexpr const char* kEditorVersion = "1.2.345";\n')
     miniz_license=Path('third_party/miniz/LICENSE')
     open_thandor_license=Path('third_party/open-thandor/LICENSE')
     for license_file in (miniz_license,open_thandor_license):
@@ -120,6 +123,6 @@ exit "${FAIL_APPIMAGE:-0}"
     assert (dist/'OPEN-THANDOR-LICENSE.txt').read_bytes()==(source/open_thandor_license).read_bytes()
     assert not (dist/'jandrenator-headless.exe').exists()
     assert 'assets/fonts/DejaVuSans.ttf' in (dist/'SHA256SUMS.txt').read_text()
-    assert (root/'dist/ThandorMapEditor-windows-x64.zip').exists()
+    assert (root/'dist/Thandor_Map_Editor-1.2.345-windows-x86_64.zip').exists()
     assert all(x[0]!='ctest' for x in rows),'cross compiled tests require an explicit emulator'
 print('PASS: incremental/clean, preserved assets, cached/fresh generators, jobs, filters, failure propagation, Linux AppImage prompt/overrides, Windows package flow')

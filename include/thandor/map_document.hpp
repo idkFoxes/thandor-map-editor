@@ -89,6 +89,8 @@ public:
     const std::string& author() const noexcept { return author_; }
     void set_author(std::string value);
     uint32_t default_human_faction() const;
+    // Zero means the project uses the legacy LEV fallback.
+    uint32_t authored_default_human_faction() const noexcept { return default_human_faction_; }
     void set_default_human_faction(uint32_t faction);
     void resize_field(uint32_t width, uint32_t height, bool center_existing = true);
     FieldGrid& field() noexcept { return field_; }

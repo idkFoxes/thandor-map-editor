@@ -17,7 +17,6 @@
 #include "thandor/simulation_lab_catalog.hpp"
 #include "editor_app.hpp"
 #include "editor_paths.hpp"
-#include "editor_resource_validation.hpp"
 #include "editor_text_color.hpp"
 #include "thandor/simulation_placement.hpp"
 #include "model_transform.hpp"
@@ -925,6 +924,7 @@ void EditorApp::finish_editor_performance_frame(bool presented,EditorPerformance
     if(editor_performance_log_.due(now))try{editor_performance_log_.sample(editor_performance_context(),false,now);}catch(...){}
 }
 EditorApp::~EditorApp(){
+    map_validation_stop_.request_stop();
     save_user_settings(true);
 }
 
@@ -1090,6 +1090,7 @@ void EditorApp::frame(){
     if(show_left_panel_){auto scope=editor_performance_log_.measure(EditorPerfStage::UiLeftPanel);draw_left_panel();}
     if(show_right_panel_){auto scope=editor_performance_log_.measure(EditorPerfStage::UiRightPanel);draw_right_panel();}
     draw_retail_debug_overlay();
+    navigate_to_validation_issue();
     draw_status_bar();draw_new_map_dialog();draw_load_map_dialog();draw_save_map_dialog();
     draw_campaign_window();
     if(tool_!=Tool::GenerateTerrain||simulation_mode_||simulation_lab_active()){
@@ -2771,7 +2772,13 @@ void EditorApp::draw_right_panel(){
                 int human=static_cast<int>(configuration.human_assignable_factions);
                 const int minimum_active=std::clamp(static_cast<int>(faction_summary.highest_faction_index),2,7);
                 bool counts_changed=false;
+                const auto focus_validation_control = [&](FactionValidationControl control) {
+                    if (validation_faction_focus_ != control) return;
+                    ImGui::SetScrollHereY(0.15F);
+                    validation_faction_focus_.reset();
+                };
                 counts_changed|=ImGui::SliderInt(tr_label("Total active factions"),&active,minimum_active,7);
+                focus_validation_control(FactionValidationControl::ActiveCount);
                 human=std::min(human,active);
                 int default_human=static_cast<int>(document_->default_human_faction());
                 if(ImGui::SliderInt(tr_label("Human player slot"),&default_human,1,active)){
@@ -2779,7 +2786,10 @@ void EditorApp::draw_right_panel(){
                         status_=tr("Golrathen must stay computer-controlled.");
                     else{checkpoint();document_->set_default_human_faction(static_cast<uint32_t>(default_human));status_=tr("Default player faction updated.");}
                 }
+                focus_validation_control(FactionValidationControl::DefaultPlayer);
                 ImGui::TextDisabled(tr("Custom maps preselect this faction; the player can choose another. The others use AI."));
+                if (validation_faction_focus_ == FactionValidationControl::LegacySlots)
+                    ImGui::SetNextItemOpen(true);
                 const bool original_slots_open=ImGui::CollapsingHeader(tr_label("Original-game slot compatibility"));
                 int requested_human=human;
                 if(original_slots_open&&ImGui::SliderInt(tr_label("Human player slots"),&requested_human,1,active)){
@@ -2793,6 +2803,7 @@ void EditorApp::draw_right_panel(){
                         counts_changed=true;
                     }
                 }
+                if (original_slots_open) focus_validation_control(FactionValidationControl::LegacySlots);
                 if(counts_changed){
                     checkpoint();
                     document_->set_player_ai_configuration({static_cast<uint32_t>(human),
@@ -2999,45 +3010,7 @@ void EditorApp::draw_right_panel(){
             ImGui::EndTabItem();
         }
         if(begin_inspector_tab(tr_label("Map"),4)){
-            if(ImGui::CollapsingHeader(tr_label("Map validation"))){
-                ImGui::Checkbox(tr_label("Show resource support"),&retail_field_diagnostics_);
-                if(retail_field_diagnostics_){
-                    ImGui::SameLine();
-                    ImGui::SetNextItemWidth(ui_px(150.0F));
-                    ImGui::Combo(tr_label("Resource support"),&retail_field_resource_selector_,
-                        "Xenite\0Tritium\0");
-
-                }
-                ImGui::TextWrapped(tr("Checks resource-field objects for a missing Xenite (0x0800) or Tritium (0x1000) flag on their terrain cell."));
-                const auto validation=validate_resource_deposit_flags(document_->field(),document_->level().placements());
-                const auto& resource_issues=validation.issues;
-                const auto resource_checks=validation.checked;
-                if(resource_issues.empty())
-                    ImGui::TextColored({0.55F,0.90F,0.62F,1.0F},
-                        tr("Resource support flags: %zu checked · no mismatches"),resource_checks);
-                else
-                    ImGui::TextColored({1.0F,0.52F,0.30F,1.0F},
-                        tr("Resource support flags: %zu checked · %zu issue%s"),resource_checks,
-                        resource_issues.size(),resource_issues.size()==1U?"":"s");
-
-                if(!resource_issues.empty()&&ImGui::BeginTable(tr_label("resource_flag_issues"),5,
-                    ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollY,
-                    ImVec2(0.0F,std::min(ui_px(220.0F),ui_px(56.0F)+ui_px(24.0F)*static_cast<float>(resource_issues.size()))))){
-                    ImGui::TableSetupColumn(tr("Placement"));ImGui::TableSetupColumn(tr("ARM"));
-                    ImGui::TableSetupColumn(tr("Cell"));
-                    ImGui::TableSetupColumn(tr("Need"));ImGui::TableSetupColumn(tr("FLD flags"));
-                    ImGui::TableHeadersRow();
-                    for(const auto& issue:resource_issues){
-                        ImGui::TableNextRow();
-                        ImGui::TableSetColumnIndex(0);ImGui::Text("%zu",issue.placement_index);
-                        ImGui::TableSetColumnIndex(1);ImGui::Text("%u",issue.army_asset_id);
-                        ImGui::TableSetColumnIndex(2);ImGui::Text("%u,%u",issue.cell_x,issue.cell_y);
-                        ImGui::TableSetColumnIndex(3);ImGui::Text("0x%08X",issue.audit.required_support_mask);
-                        ImGui::TableSetColumnIndex(4);ImGui::Text("0x%08X",issue.audit.flags_and_material);
-                    }
-                    ImGui::EndTable();
-                }
-            }
+            if(ImGui::CollapsingHeader(tr_label("Map validation")))draw_map_validation();
             char name[64]{};
             std::snprintf(name,sizeof(name),"%s",document_->map_name().c_str());
             if(ImGui::InputText(tr_label("Map name"),name,sizeof(name),ImGuiInputTextFlags_EnterReturnsTrue)){
@@ -7847,6 +7820,316 @@ void EditorApp::draw_water_selection_overlay(){
     }
 }
 
+namespace {
+void draw_resource_flag_validation(const ResourceDepositFlagValidation& validation, const auto& select) {
+    const auto& issues = validation.issues;
+    if (issues.empty())
+        ImGui::TextColored({0.55F,0.90F,0.62F,1.0F},
+            tr("Resource support flags: %zu checked · no mismatches"), validation.checked);
+    else
+        ImGui::TextColored({1.0F,0.52F,0.30F,1.0F},
+            tr("Resource support flags: %zu checked · %zu issue%s"), validation.checked,
+            issues.size(), issues.size() == 1U ? "" : "s");
+
+    if (issues.empty() || !ImGui::BeginTable("resource_flag_issues", 5,
+            ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
+            ImVec2(0.0F, std::min(ui_px(220.0F), ui_px(56.0F) + ui_px(24.0F) * static_cast<float>(issues.size())))))
+        return;
+    ImGui::TableSetupColumn(tr("Placement"));
+    ImGui::TableSetupColumn(tr("ARM"));
+    ImGui::TableSetupColumn(tr("Cell"));
+    ImGui::TableSetupColumn(tr("Need"));
+    ImGui::TableSetupColumn(tr("FLD flags"));
+    ImGui::TableHeadersRow();
+    for (const auto& issue : issues) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::Selectable(std::to_string(issue.placement_index).c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
+            select(ValidationPlacementTarget{issue.placement_index, issue.army_asset_id,
+                thandor::FogPreviewCell{issue.cell_x, issue.cell_y}, std::nullopt});
+        ImGui::TableSetColumnIndex(1); ImGui::Text("%u", issue.army_asset_id);
+        ImGui::TableSetColumnIndex(2); ImGui::Text("%u,%u", issue.cell_x, issue.cell_y);
+        ImGui::TableSetColumnIndex(3); ImGui::Text("0x%08X", issue.audit.required_support_mask);
+        ImGui::TableSetColumnIndex(4); ImGui::Text("0x%08X", issue.audit.flags_and_material);
+    }
+    ImGui::EndTable();
+}
+
+void draw_faction_slot_validation(const FactionSlotValidation& slots, bool show_warnings, const auto& select) {
+    ImGui::TextWrapped(tr("Default player: faction %u · %s"), slots.default_player,
+        slots.authored_default ? tr("set in project") : tr("from legacy LEV slots"));
+    ImGui::TextWrapped(tr("Legacy human slots: %u · Active factions: %u"),
+        slots.human_assignable, slots.active);
+    if (slots.invalid_counts) {
+        if (ImGui::Selectable(tr_label("Invalid faction counts")))
+            select(FactionValidationTarget{FactionValidationControl::ActiveCount, slots.default_player});
+        ImGui::TextWrapped(tr("Invalid LEV faction counts. Use 1–7 active factions and at least one human slot within that range."));
+    }
+    if (slots.authored_default && slots.authored_default != slots.default_player) {
+        if (ImGui::Selectable(tr_label("Invalid default player faction")))
+            select(FactionValidationTarget{FactionValidationControl::DefaultPlayer, slots.default_player});
+        ImGui::TextWrapped(tr("The saved default player faction %u is no longer eligible. Choose a new default in Players."), slots.authored_default);
+    }
+    if (!show_warnings) return;
+    if (slots.default_is_last) {
+        if (ImGui::Selectable(tr_label("Default player is the last faction")))
+            select(FactionValidationTarget{FactionValidationControl::DefaultPlayer, slots.default_player});
+        ImGui::TextWrapped(tr("The last active faction is the default player. Check whether the map intends faction %u to be played by a human."),
+            slots.default_player);
+    }
+    if (slots.other_legacy_human_slots) {
+        if (ImGui::Selectable(tr_label("Review legacy human slots")))
+            select(FactionValidationTarget{FactionValidationControl::LegacySlots, slots.default_player});
+        std::string factions;
+        for (uint32_t faction = 1; faction <= 7; ++faction) {
+            if (!(slots.other_legacy_human_slots & (1U << faction))) continue;
+            if (!factions.empty()) factions += ", ";
+            factions += std::to_string(faction);
+        }
+        ImGui::TextWrapped(tr("Modes that reserve legacy human slots can leave these factions without AI: %s."), factions.c_str());
+    }
+}
+
+const char* factory_exit_status(thandor::FactoryExitStatus status) {
+    switch (status) {
+    case thandor::FactoryExitStatus::BlockedLane: return tr("Blocked production lane");
+    case thandor::FactoryExitStatus::BlockedApron: return tr("No clear approach in front of the exit");
+    case thandor::FactoryExitStatus::MissingModelData: return tr("Factory exit model data missing");
+    case thandor::FactoryExitStatus::Clear: return tr("Clear");
+    }
+    return "";
+}
+
+void draw_factory_exit_validation(const thandor::AssetCatalog& catalog, const MapValidationReport& report, const auto& select) {
+    ImGui::TextWrapped(tr("Ground factories: %zu checked · %zu exit issues"), report.factory_count, report.factories.size());
+    for (const auto& issue : report.factories) {
+        ImGui::PushID(static_cast<int>(issue.placement_index));
+        const auto* preset = catalog.army_preset(issue.army_asset_id);
+        const auto name = preset ? asset_display_name(*preset) : std::to_string(issue.army_asset_id);
+        if (issue.cell)
+            ImGui::TextWrapped(tr("%s · Faction %u · Placement %zu · Cell %u,%u"),
+                name.c_str(), issue.faction, issue.placement_index, issue.cell->x, issue.cell->y);
+        else
+            ImGui::TextWrapped(tr("%s · Faction %u · Placement %zu"), name.c_str(), issue.faction, issue.placement_index);
+        if (ImGui::Selectable(factory_exit_status(issue.status)))
+            select(ValidationPlacementTarget{issue.placement_index, issue.army_asset_id, issue.cell, issue.faction});
+        ImGui::PopID();
+    }
+}
+}
+
+void EditorApp::draw_map_validation() {
+    const auto select = [&](ValidationFocus focus) {
+        validation_navigation_ = ValidationNavigation{{}, std::move(focus)};
+    };
+    ImGui::Checkbox(tr_label("Show resource support"), &retail_field_diagnostics_);
+    if (retail_field_diagnostics_) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ui_px(150.0F));
+        const char* fields[] = {tr("Xenite"), tr("Tritium")};
+        ImGui::Combo(tr_label("Resource support"), &retail_field_resource_selector_, fields, 2);
+    }
+    ImGui::TextWrapped(tr("Checks resource-field objects for a missing Xenite (0x0800) or Tritium (0x1000) flag on their terrain cell."));
+    draw_resource_flag_validation(validate_resource_deposit_flags(document_->field(), document_->level().placements()), select);
+
+    const auto* current_report_title = tr_label("Current map validation");
+    if (ImGui::Button(tr_label("Validate current map"))) {
+        try {
+            current_map_validation_ = validate_map(catalog_, *document_);
+            ImGui::OpenPopup(current_report_title);
+        } catch (const std::exception& error) {
+            status_ = error.what();
+        }
+    }
+    if (ImGui::BeginPopupModal(current_report_title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (current_map_validation_) {
+            const auto select_from_popup = [&](ValidationFocus focus) {
+                select(std::move(focus));
+                ImGui::CloseCurrentPopup();
+            };
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ui_px(500.0F));
+            draw_faction_slot_validation(current_map_validation_->factions, true, select_from_popup);
+            draw_factory_exit_validation(catalog_, *current_map_validation_, select_from_popup);
+            ImGui::PopTextWrapPos();
+            if (validation_navigation_) current_map_validation_.reset();
+        }
+        if (ImGui::Button(tr_label("Close"))) {
+            current_map_validation_.reset();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    draw_map_validation_scan();
+}
+
+void EditorApp::draw_map_validation_scan() {
+    if (map_validation_scan_.valid() &&
+        map_validation_scan_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        try {
+            map_validation_results_ = map_validation_scan_.get();
+        } catch (const std::exception& error) {
+            status_ = error.what();
+        }
+    }
+    if (map_validation_scan_.valid()) {
+        ImGui::TextUnformatted(tr("Scanning stock and saved custom maps…"));
+        if (ImGui::Button(tr_label("Cancel scan"))) map_validation_stop_.request_stop();
+        return;
+    }
+    if (ImGui::Button(tr_label("Scan all maps"))) {
+        try {
+            refresh_custom_maps();
+            std::vector<std::string> stock_labels;
+            stock_labels.reserve(catalog_.map_groups().size());
+            for (const auto& group : catalog_.map_groups()) stock_labels.push_back(stock_map_label(group));
+            map_validation_stop_ = std::stop_source{};
+            map_validation_scan_ = std::async(std::launch::async,
+                [catalog = &catalog_, stock = std::move(stock_labels), custom = custom_maps_,
+                 stop = map_validation_stop_.get_token()] {
+                    MapValidationScan scan;
+                    scan.maps.reserve(stock.size() + custom.size());
+                    const auto check_map = [&](std::string label, ValidationMapSource source, auto load) {
+                        MapValidationEntry row;
+                        row.label = std::move(label);
+                        row.source = std::move(source);
+                        try { row.report = validate_map(*catalog, load()); }
+                        catch (const std::exception& error) { row.load_error = error.what(); }
+                        scan.maps.push_back(std::move(row));
+                    };
+                    for (std::size_t i = 0; i < stock.size() && !stop.stop_requested(); ++i)
+                        check_map(stock[i], i, [&] {
+                            return thandor::MapDocument::open(*catalog, catalog->map_groups()[i]);
+                        });
+                    for (const auto& entry : custom) {
+                        if (stop.stop_requested()) break;
+                        check_map(entry.label, entry.path, [&] {
+                            if (thandor::normalize_asset_path(entry.path.extension().string()) == ".lev")
+                                return thandor::MapDocument::open_loose(*catalog, entry.path);
+                            return thandor::MapDocument::open_project(*catalog, entry.path);
+                        });
+                    }
+                    scan.cancelled = scan.maps.size() < stock.size() + custom.size();
+                    return scan;
+                });
+            map_validation_results_.reset();
+            map_validation_filter_ = static_cast<int>(MapValidationFilter::Errors);
+        } catch (const std::exception& error) {
+            status_ = error.what();
+        }
+    }
+    if (!map_validation_results_) return;
+
+    const auto& scan = *map_validation_results_;
+    const auto failed = static_cast<std::size_t>(std::count_if(scan.maps.begin(), scan.maps.end(),
+        [](const auto& row) { return !row.load_error.empty(); }));
+    const auto flagged = static_cast<std::size_t>(std::count_if(scan.maps.begin(), scan.maps.end(),
+        [](const auto& row) { return row.load_error.empty() && row.report.has_errors(); }));
+    if (scan.cancelled) ImGui::TextUnformatted(tr("Scan cancelled. Partial results below."));
+    ImGui::TextWrapped(tr("%zu maps checked · %zu with errors · %zu unreadable"),
+        scan.maps.size() - failed, flagged, failed);
+    const char* filters[] = {tr("All errors"), tr("Resource mismatches"), tr("Faction slot errors"),
+        tr("Factory exit issues"), tr("Unreadable maps"), tr("Faction slot warnings")};
+    ImGui::Combo(tr_label("Validation filter"), &map_validation_filter_, filters, static_cast<int>(std::size(filters)));
+    const auto filter = static_cast<MapValidationFilter>(map_validation_filter_);
+    const bool show_warnings = filter == MapValidationFilter::FactionWarnings;
+    if (show_warnings)
+        ImGui::TextWrapped(tr("Custom Maps gives AI control to every active faction except the one you choose."));
+    if (std::none_of(scan.maps.begin(), scan.maps.end(), [filter](const auto& row) {
+            return matches_map_validation(row, filter);
+        })) {
+        ImGui::TextWrapped(show_warnings ? tr("No faction slot warnings.") : tr("No matching map errors."));
+        return;
+    }
+    if (ImGui::BeginChild("map-validation-results", {0.0F, ui_px(300.0F)}, true)) {
+        for (std::size_t i = 0; i < scan.maps.size(); ++i) {
+            const auto& row = scan.maps[i];
+            if (!matches_map_validation(row, filter)) continue;
+            ImGui::PushID(static_cast<int>(i));
+            const bool expanded = ImGui::TreeNode("##validation-map", "%s", row.label.c_str());
+            if (expanded) {
+                const auto select = [&](ValidationFocus focus) {
+                    validation_navigation_ = ValidationNavigation{row.source, std::move(focus)};
+                };
+                if (!row.load_error.empty()) {
+                    if (ImGui::Selectable(tr_label("Try opening map"))) select({});
+                    ImGui::TextWrapped(tr("Could not read map: %s"), row.load_error.c_str());
+                }
+                else {
+                    if (show_warnings || row.report.factions.has_error())
+                        draw_faction_slot_validation(row.report.factions, show_warnings, select);
+                    if (!row.report.resources.issues.empty())
+                        draw_resource_flag_validation(row.report.resources, select);
+                    if (!row.report.factories.empty())
+                        draw_factory_exit_validation(catalog_, row.report, select);
+                }
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+}
+
+void EditorApp::navigate_to_validation_issue() {
+    if (!validation_navigation_) return;
+    const auto& source = validation_navigation_->source;
+    const auto* stock = std::get_if<std::size_t>(&source);
+    const auto* file = std::get_if<std::filesystem::path>(&source);
+    const auto& current_file = current_project_path_.empty() ? current_loose_map_path_ : current_project_path_;
+    std::error_code path_error;
+    const bool same_map = (!stock && !file) || (stock && current_stock_group_ == *stock) ||
+        (file && !current_file.empty() && (current_file == *file ||
+            std::filesystem::equivalent(current_file, *file, path_error)));
+    if (!same_map && document_->dirty()) {
+        const auto* title = tr_label("Open map from validation");
+        if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+        if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+        ImGui::TextUnformatted(tr("The current map has unsaved edits."));
+        const bool keep_editing = ImGui::Button(tr_label("Keep editing"));
+        ImGui::SameLine();
+        const bool discard = ImGui::Button(tr_label("Discard edits and open map"));
+        if (keep_editing || discard) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        if (keep_editing) validation_navigation_.reset();
+        if (!discard) return;
+    }
+
+    auto navigation = std::move(*validation_navigation_);
+    validation_navigation_.reset();
+    if (!same_map) {
+        if (const auto* group = std::get_if<std::size_t>(&navigation.source); group && !load_map(*group)) return;
+        if (const auto* path = std::get_if<std::filesystem::path>(&navigation.source); path && !load_map_from_path(*path)) {
+            std::snprintf(load_map_path_, sizeof(load_map_path_), "%s", path->string().c_str());
+            show_load_dialog_ = true;
+            return;
+        }
+    }
+
+    if (const auto* target = std::get_if<ValidationPlacementTarget>(&navigation.focus)) {
+        const auto placements = document_->level().placements();
+        const auto index = resolve_validation_placement(document_->field(), placements, *target);
+        if (!index) {
+            status_ = tr("The placement has changed. Run validation again.");
+            return;
+        }
+        const auto& placement = placements[*index];
+        selected_placement_ = *index;
+        selected_edit_index_.reset();
+        selected_simulation_lab_entity_.reset();
+        tool_ = Tool::Select;
+        camera_.target = {placement.render_x(), placement.render_y(), terrain_height_near(placement.render_x(), placement.render_y())};
+        camera_.distance = std::min(camera_.distance, 24.0F);
+        show_right_panel_ = true;
+        requested_inspector_tab_ = 0;
+    } else if (const auto* faction = std::get_if<FactionValidationTarget>(&navigation.focus)) {
+        selected_faction_ = std::clamp(faction->faction, 1U, 7U);
+        validation_faction_focus_ = faction->control;
+        show_right_panel_ = true;
+        requested_inspector_tab_ = 2;
+    }
+}
+
 void EditorApp::refresh_custom_maps(){
     std::vector<CustomMapEntry> discovered;
     std::unordered_set<std::string> seen;
@@ -7887,12 +8170,13 @@ void EditorApp::refresh_custom_maps(){
     custom_maps_=std::move(discovered);
 }
 
-void EditorApp::load_map(std::size_t group_index){
+bool EditorApp::load_map(std::size_t group_index){
     auto performance_timer=editor_performance_log_.measure(EditorPerfStage::MapLoad);
     try{
+        auto next_document=std::make_unique<thandor::MapDocument>(thandor::MapDocument::open(catalog_,catalog_.map_groups()[group_index]));
         current_group_=group_index;texture_source_group_=static_cast<int>(group_index);
-        document_=std::make_unique<thandor::MapDocument>(thandor::MapDocument::open(catalog_,catalog_.map_groups()[group_index]));
-        current_project_path_.clear();current_stock_group_=group_index;
+        document_=std::move(next_document);
+        current_project_path_.clear();current_loose_map_path_.clear();current_stock_group_=group_index;
         campaign_editing_mission_.reset();reset_terrain_generator();
         last_opened_map_type_="stock";
         last_opened_map_value_=catalog_.map_groups()[group_index].level_path;
@@ -7901,7 +8185,9 @@ void EditorApp::load_map(std::size_t group_index){
         water_selection_mask_.clear();water_reference_cell_.reset();water_selection_stage_=WaterSelectionStage::SelectArea;water_selection_checkpointed_=false;
         asset_preview_cache_.clear();asset_preview_texture_cache_.clear();refresh_scenario_text_buffers();load_materials();rebuild_mesh();center_camera();
         status_=tr("Loaded ")+catalog_.map_groups()[group_index].display_name+tr("; terrain layers ")+std::to_string(loaded_material_count_)+"/26"+(terrain_texture_layout_?tr("; terrain DAT loaded"):tr("; terrain DAT fallback"));
+        return true;
     }catch(const std::exception& e){status_=e.what();}
+    return false;
 }
 
 bool EditorApp::load_map_from_path(const std::filesystem::path& path){
@@ -7934,6 +8220,7 @@ bool EditorApp::load_map_from_path(const std::filesystem::path& path){
         installed_document=true;
         current_group_=catalog_.map_groups().size(); // no stock PCK row is selected
         current_project_path_=extension==".lev"?std::filesystem::path{}:resolved;
+        current_loose_map_path_=extension==".lev"?resolved:std::filesystem::path{};
         current_stock_group_.reset();
         undo_.clear();redo_.clear();selected_placement_.reset();selected_simulation_lab_entity_.reset();selected_edit_index_.reset();
         reset_simulation(false);simulation_static_replacement_dirty_=false;
@@ -8030,7 +8317,7 @@ bool EditorApp::save_project(const std::filesystem::path& path){
         const auto extension=thandor::lower_ascii(path.extension().string());
         if(extension!=".thmap"&&extension!=".pck")throw std::runtime_error(tr("Use a .thmap project filename."));
         if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path());
-        document_->save_project(path,campaign_editing_mission_.has_value(),&catalog_);current_project_path_=path;document_->mark_clean();
+        document_->save_project(path,campaign_editing_mission_.has_value(),&catalog_);current_project_path_=path;current_loose_map_path_.clear();document_->mark_clean();
         if(campaign_document_&&campaign_editing_mission_) {
             campaign_document_->source(*campaign_editing_mission_).map_project=std::filesystem::absolute(path);
             for(std::size_t i=0;i<campaign_document_->campaign().records().size();++i)
@@ -8119,7 +8406,7 @@ bool EditorApp::create_new_map(){
         created.set_display_name(new_display_name_);
         auto next=std::make_unique<thandor::MapDocument>(std::move(created));
         reset_new_map_editing_view();document_=std::move(next);
-        current_group_=static_cast<std::size_t>(template_group_);texture_source_group_=template_group_;current_project_path_.clear();current_stock_group_.reset();campaign_editing_mission_.reset();reset_terrain_generator();
+        current_group_=static_cast<std::size_t>(template_group_);texture_source_group_=template_group_;current_project_path_.clear();current_loose_map_path_.clear();current_stock_group_.reset();campaign_editing_mission_.reset();reset_terrain_generator();
         undo_.clear();redo_.clear();selected_placement_.reset();selected_simulation_lab_entity_.reset();selected_edit_index_.reset();
         simulation_static_replacement_dirty_=false;
         water_selection_mask_.clear();water_reference_cell_.reset();water_selection_stage_=WaterSelectionStage::SelectArea;water_selection_checkpointed_=false;
